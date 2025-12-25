@@ -18,6 +18,10 @@ spec:
     metadata:
       labels:
         app: {{ .Release.Name }}-app
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
     spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
