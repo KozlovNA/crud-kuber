@@ -1,0 +1,94 @@
+stages:
+  - build
+  - test-deploy
+  - prod-deploy
+  - rollback
+
+variables:
+  USER_NAMESPACE: "tpos2025a064"
+  IMAGE_NAME: $CI_REGISTRY_IMAGE
+  IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+
+build_image:
+  stage: build
+  image:
+    name: gcr.io/kaniko-project/executor:v1.14.0-debug
+    entrypoint: [""]
+  script:
+    - mkdir -p /kaniko/.docker
+    - echo "{\"auths\":{\"${CI_REGISTRY}\":{\"auth\":\"$(printf "%s:%s" "${CI_REGISTRY_USER}" "${CI_REGISTRY_PASSWORD}" | base64 | tr -d '\n')\"}}}" > /kaniko/.docker/config.json
+    - /kaniko/executor --context "${CI_PROJECT_DIR}/my-go-app" --dockerfile "${CI_PROJECT_DIR}/my-go-app/Dockerfile" --destination "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHORT_SHA}"
+
+deploy_test:
+  stage: test-deploy
+  image: dtzar/helm-kubectl:3.13
+  script:
+    - echo "Deploying to TEST..."
+    - chmod 600 $KUBE_CONFIG
+    - export KUBECONFIG=$KUBE_CONFIG
+    - helm upgrade --install my-app-test ./my-go-app/deploy
+      --namespace $USER_NAMESPACE
+      --set image.repository=$IMAGE_NAME
+      --set image.tag=$IMAGE_TAG
+      --set ingress.host="test-app.$USER_NAMESPACE.kuber.atp-fivt.org"
+      --set replicaCount=1
+      --set strategy.type=RollingUpdate
+      --wait
+  environment:
+    name: test
+    url: https://test-app.$USER_NAMESPACE.kuber.atp-fivt.org
+    on_stop: stop_test
+
+stop_test:
+  stage: test-deploy
+  image: dtzar/helm-kubectl:3.13
+  script:
+    - chmod 600 $KUBE_CONFIG
+    - export KUBECONFIG=$KUBE_CONFIG
+    - helm uninstall my-app-test --namespace $USER_NAMESPACE
+  when: manual
+  environment:
+    name: test
+    action: stop
+
+rollback_test:
+  stage: rollback
+  image: dtzar/helm-kubectl:3.13
+  script:
+    - chmod 600 $KUBE_CONFIG
+    - export KUBECONFIG=$KUBE_CONFIG
+    - helm rollback my-app-test --namespace $USER_NAMESPACE
+  when: manual
+  environment:
+    name: test
+
+deploy_prod:
+  stage: prod-deploy
+  image: dtzar/helm-kubectl:3.13
+  script:
+    - echo "Deploying to PROD..."
+    - chmod 600 $KUBE_CONFIG
+    - export KUBECONFIG=$KUBE_CONFIG
+    - helm upgrade --install my-app-prod ./my-go-app/deploy
+      --namespace $USER_NAMESPACE
+      --set image.repository=$IMAGE_NAME
+      --set image.tag=$IMAGE_TAG
+      --set ingress.host="app.$USER_NAMESPACE.kuber.atp-fivt.org"
+      --set replicaCount=2
+      --set strategy.type=Recreate
+      # --wait
+  environment:
+    name: prod
+    url: https://app.$USER_NAMESPACE.kuber.atp-fivt.org
+  when: manual
+
+rollback_prod:
+  stage: rollback
+  image: dtzar/helm-kubectl:3.13
+  script:
+    - chmod 600 $KUBE_CONFIG
+    - export KUBECONFIG=$KUBE_CONFIG
+    - helm rollback my-app-prod --namespace $USER_NAMESPACE
+  when: manual
+  environment:
+    name: prod
