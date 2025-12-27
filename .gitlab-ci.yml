@@ -19,7 +19,21 @@ build_image:
     - echo "{\"auths\":{\"${CI_REGISTRY}\":{\"auth\":\"$(printf "%s:%s" "${CI_REGISTRY_USER}" "${CI_REGISTRY_PASSWORD}" | base64 | tr -d '\n')\"}}}" > /kaniko/.docker/config.json
     - /kaniko/executor --context "${CI_PROJECT_DIR}/my-go-app" --dockerfile "${CI_PROJECT_DIR}/my-go-app/Dockerfile" --destination "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHORT_SHA}"
 
+.deploy_template: &deploy_configuration
+  image: dtzar/helm-kubectl:3.13
+  before_script:
+    - 'which ssh-agent || ( apt-get update -y && apt-get install openssh-client -y )'
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - ssh-keyscan -p 22 kuber.atp-fivt.org >> ~/.ssh/known_hosts
+    - ssh -f -N -L 6443:127.0.0.1:16443 tpos2025a064@kuber.atp-fivt.org
+    - chmod 600 $KUBE_CONFIG
+    - export KUBECONFIG=$KUBE_CONFIG
+
 deploy_test:
+  <<: *deploy_configuration
   stage: test-deploy
   image: dtzar/helm-kubectl:3.13
   script:
@@ -40,6 +54,7 @@ deploy_test:
     on_stop: stop_test
 
 stop_test:
+  <<: *deploy_configuration
   stage: test-deploy
   image: dtzar/helm-kubectl:3.13
   script:
@@ -52,6 +67,7 @@ stop_test:
     action: stop
 
 rollback_test:
+  <<: *deploy_configuration
   stage: rollback
   image: dtzar/helm-kubectl:3.13
   script:
@@ -63,6 +79,7 @@ rollback_test:
     name: test
 
 deploy_prod:
+  <<: *deploy_configuration
   stage: prod-deploy
   image: dtzar/helm-kubectl:3.13
   script:
@@ -76,13 +93,14 @@ deploy_prod:
       --set ingress.host="app.$USER_NAMESPACE.kuber.atp-fivt.org"
       --set replicaCount=2
       --set strategy.type=Recreate
-      # --wait
+      --wait
   environment:
     name: prod
     url: https://app.$USER_NAMESPACE.kuber.atp-fivt.org
   when: manual
 
 rollback_prod:
+  <<: *deploy_configuration
   stage: rollback
   image: dtzar/helm-kubectl:3.13
   script:
