@@ -48,10 +48,10 @@ func main() {
 
 	r := gin.Default()
 
+	r.Use(prometheusMiddleware())
 	r.GET("/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
-	
 	r.GET("/metrics", gin.WrapH(promhttp.Handler()))
 
 	r.POST("/todos", createTodo)
@@ -68,7 +68,6 @@ func main() {
 
 func initDB() {
 	var err error
-	
 	dsn := fmt.Sprintf(
 		"host=%s user=%s password=%s dbname=%s port=%s sslmode=disable TimeZone=UTC",
 		os.Getenv("DB_HOST"),
@@ -84,7 +83,7 @@ func initDB() {
 			log.Println("Connected to database successfully!")
 			break
 		}
-		log.Printf("Failed to connect to DB (attempt %d/10). Retrying in 5 seconds...", i+1)
+		log.Printf("Failed to connect to DB (attempt %d/10). Retrying...", i+1)
 		time.Sleep(5 * time.Second)
 	}
 
